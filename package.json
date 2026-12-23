@@ -1,0 +1,13 @@
+{
+  "name": "kindle-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dashboard + local bridge for a jailbroken Kindle (usbnetlite SSH)",
+  "scripts": {
+    "snapshot": "node tools/snapshot.mjs",
+    "bridge": "node bridge/server.mjs",
+    "single": "node tools/build-single.mjs",
+    "serve": "python3 -m http.server 8080 -d public"
+  }
+}
