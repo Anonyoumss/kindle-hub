@@ -15,6 +15,11 @@
 //   GET  /api/discover                           (scan LAN for the Kindle's SSH)
 //   GET  /api/kindle/install-catalog             (curated list of safe Kindle extensions/tools)
 //   POST /api/kindle/install?name=X&dest=extensions|documents  (raw binary upload to Kindle)
+//   GET  /api/kindle/telemetry                   (battery, brightness, uptime, mem, disk, screenControl)
+//   POST /api/kindle/brightness?value=0-100      (set Kindle frontlight brightness)
+//   POST /api/kindle/screencontrol/start         (start screenControl.sh on port 1000)
+//   GET  /api/kindle/connected                   (laptop ARP neighbors from `ip neigh`)
+//   POST /api/kindle/app-action?id=X&action=backup|update|downgrade
 // Laptop endpoints:
 //   GET  /api/laptop/screenshot                  (PNG of this machine's screen)
 //   GET  /api/laptop/audio                       (current volume, muted, backend)
@@ -147,8 +152,10 @@ async function laptopScreenshot(res) {
   }
   if (!fs.existsSync(tmp)) { res.writeHead(503); return res.end('no screenshot tool available'); }
   res.writeHead(200, { 'content-type': 'image/png' });
-  fs.createReadStream(tmp).pipe(res);
-  fs.unlink(tmp, () => {});
+  const s = fs.createReadStream(tmp);
+  s.on('error', () => { if (!res.headersSent) { res.writeHead(500); res.end('screenshot read failed'); } else { res.end(); } });
+  s.on('close', () => fs.unlink(tmp, () => {}));
+  s.pipe(res);
 }
 const KEYMAP = { enter: 'Enter', esc: 'Escape', escape: 'Escape', tab: 'Tab', backspace: 'BackSpace',
   up: 'Up', down: 'Down', left: 'Left', right: 'Right', space: 'space', del: 'Delete',
@@ -252,8 +259,36 @@ const INSTALL_CATALOG = [
     destDir: '/mnt/us/extensions',
     url: 'https://www.mobileread.com/forums/showthread.php?t=203326',
     notes: 'Optional companion extension for KUAL.'
+  },
+  {
+    id: 'focus-plan-eink',
+    name: 'Focus Plan E-Ink',
+    version: 'latest',
+    description: 'Minimal E-Ink daily focus planner and task board for Kindle.',
+    destDir: '/mnt/us/documents',
+    url: '',
+    notes: 'Upload the Focus Plan E-Ink package to /mnt/us/documents.'
+  },
+  {
+    id: 'gatver-eink',
+    name: 'Gatver E-Ink',
+    version: 'latest',
+    description: 'E-Ink companion viewer and utility for Kindle.',
+    destDir: '/mnt/us/documents',
+    url: '',
+    notes: 'Upload the Gatver E-Ink package to /mnt/us/documents.'
   }
 ];
+const PROTECTED_KINDLE_PATHS = new Set([
+  'jb.sh',
+  '.active_content_sandbox',
+  'mesquito',
+  'system/version.txt',
+  'usbnetlite',
+]);
+const SAFE_APP_ID_RE = /^[a-zA-Z0-9._-]+$/;
+const ALLOWED_APP_ACTIONS = new Set(['backup', 'update', 'downgrade']);
+const BACKUP_DIR = `${KINDLE_ROOT}/.kindle-hub-backups`;
 function isKindleOffline(r) {
   return r.code === 255 || r.code === 124 || /timeout|refused|unreachable|no route|connection closed|broken pipe/i.test(r.stderr || '');
 }
@@ -458,6 +493,147 @@ const server = http.createServer(async (req, res) => {
         return json(502, { ok: false, error: r.stderr.trim().slice(0, 4096) || `ssh failed (${r.code})`, code: r.code });
       }
       return json(200, { ok: true, dest: destDir, name: rawName, path: targetPath, bytes: body.length });
+    }
+
+    if (u.pathname === '/api/kindle/telemetry' && req.method === 'GET') {
+      const cmd = [
+        'echo "BATT=$(lipc-get-prop com.lab126.powerd battLevel 2>/dev/null)"',
+        'echo "BR=$(cat /sys/class/backlight/bl/brightness 2>/dev/null)"',
+        'echo "BRMAX=$(cat /sys/class/backlight/bl/max_brightness 2>/dev/null)"',
+        'echo "UPTIME=$(uptime 2>/dev/null)"',
+        'echo "MEM=$(free -m 2>/dev/null | awk \'/^Mem:/{print $2" "$3}\')"',
+        'echo "DISK=$(df -h /mnt/us 2>/dev/null | awk \'NR==2{print $2" "$3" "$4}\')"',
+        'netstat -tln 2>/dev/null | grep -q ":1000 " && echo "SC=1" || echo "SC=0"'
+      ].join('; ');
+      const r = await ssh(cmd, { timeout: 10000 });
+      if (r.code !== 0 && isKindleOffline(r)) {
+        return json(503, { ok: false, error: 'Kindle is offline or unreachable over SSH.', code: r.code });
+      }
+      const kv = {};
+      for (const line of r.stdout.split('\n')) {
+        const idx = line.indexOf('=');
+        if (idx > 0) kv[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+      }
+      const [memTotalRaw, memUsedRaw] = (kv.MEM || '').split(/\s+/);
+      const [diskTotal, diskUsed, diskFree] = (kv.DISK || '').split(/\s+/);
+      const toNum = v => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+      return json(200, {
+        ok: true,
+        battery: toNum(kv.BATT),
+        brightness: toNum(kv.BR),
+        maxBrightness: toNum(kv.BRMAX) ?? 24,
+        uptime: kv.UPTIME || '',
+        memUsedMb: toNum(memUsedRaw),
+        memTotalMb: toNum(memTotalRaw),
+        diskUsed: diskUsed || null,
+        diskTotal: diskTotal || null,
+        diskFree: diskFree || null,
+        screenControlRunning: kv.SC === '1',
+      });
+    }
+
+    if (u.pathname === '/api/kindle/brightness' && req.method === 'POST') {
+      const raw = u.searchParams.get('value');
+      const n = Number(raw);
+      if (raw === null || raw === '' || !Number.isFinite(n)) {
+        return json(400, { ok: false, error: 'value must be a number (0-100)' });
+      }
+      const percent = Math.max(0, Math.min(100, Math.round(n)));
+      const maxRes = await ssh('cat /sys/class/backlight/bl/max_brightness 2>/dev/null || echo 24', { timeout: 8000 });
+      if (maxRes.code !== 0 && isKindleOffline(maxRes)) {
+        return json(503, { ok: false, error: 'Kindle is offline or unreachable over SSH.', code: maxRes.code });
+      }
+      const parsedMax = Number((maxRes.stdout || '').trim());
+      const maxBrightness = Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : 24;
+      const brightness = Math.max(0, Math.min(maxBrightness, Math.round((percent / 100) * maxBrightness)));
+      const setCmd = `(echo ${brightness} > /sys/class/backlight/bl/brightness 2>/dev/null) || lipc-set-prop com.lab126.powerd flIntensity ${brightness} 2>/dev/null`;
+      const r = await ssh(setCmd, { timeout: 8000 });
+      if (r.code !== 0) {
+        if (isKindleOffline(r)) {
+          return json(503, { ok: false, error: 'Kindle is offline or unreachable over SSH.', code: r.code });
+        }
+        return json(502, { ok: false, error: r.stderr.trim() || `failed to set brightness (${r.code})` });
+      }
+      return json(200, { ok: true, brightness, percent });
+    }
+
+    if (u.pathname === '/api/kindle/screencontrol/start' && req.method === 'POST') {
+      const checkCmd = 'netstat -tln 2>/dev/null | grep -q ":1000 " && echo RUNNING || (nohup sh /mnt/us/documents/screenControl.sh >/tmp/screencontrol.log 2>&1 & echo STARTED)';
+      const r = await ssh(checkCmd, { timeout: 10000 });
+      if (r.code !== 0 && isKindleOffline(r)) {
+        return json(503, { ok: false, error: 'Kindle is offline or unreachable over SSH.', code: r.code });
+      }
+      const alreadyRunning = (r.stdout || '').includes('RUNNING');
+      return json(200, {
+        ok: true,
+        url: `http://${currentHost}:1000/`,
+        alreadyRunning,
+      });
+    }
+
+    if (u.pathname === '/api/kindle/connected' && req.method === 'GET') {
+      const r = run('ip', ['neigh'], { timeout: 5000 });
+      if (r.status !== 0) {
+        return json(500, { ok: false, error: (r.stderr || 'ip neigh failed').trim(), host: currentHost, arp: [] });
+      }
+      const arp = (r.stdout || '').split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+        const parts = line.split(/\s+/);
+        const ip = parts[0] || '';
+        const devIdx = parts.indexOf('dev');
+        const macIdx = parts.indexOf('lladdr');
+        const state = parts[parts.length - 1] || '';
+        return {
+          ip,
+          dev: devIdx >= 0 ? parts[devIdx + 1] || '' : '',
+          mac: macIdx >= 0 ? parts[macIdx + 1] || '' : '',
+          state,
+        };
+      });
+      return json(200, { ok: true, arp, host: currentHost });
+    }
+
+    if (u.pathname === '/api/kindle/app-action' && req.method === 'POST') {
+      const id = (u.searchParams.get('id') || '').trim();
+      const action = (u.searchParams.get('action') || '').trim().toLowerCase();
+      if (!id || !SAFE_APP_ID_RE.test(id)) {
+        return json(400, { ok: false, error: 'invalid id (allowed: a-z, A-Z, 0-9, ., _, -)' });
+      }
+      if (!ALLOWED_APP_ACTIONS.has(action)) {
+        return json(400, { ok: false, error: 'action must be backup, update, or downgrade' });
+      }
+      if (PROTECTED_KINDLE_PATHS.has(id) || PROTECTED_KINDLE_PATHS.has(id.toLowerCase())) {
+        if (action === 'downgrade') {
+          return json(403, { ok: false, action, id, message: `${id} is a protected system item and cannot be modified or deleted.` });
+        }
+      }
+      const mk = await ssh(`mkdir -p ${JSON.stringify(BACKUP_DIR)}`, { timeout: 10000 });
+      if (mk.code !== 0) {
+        if (isKindleOffline(mk)) {
+          return json(503, { ok: false, action, id, message: 'Kindle is offline or unreachable over SSH.' });
+        }
+        return json(502, { ok: false, action, id, message: mk.stderr.trim() || `failed to ensure backup dir (${mk.code})` });
+      }
+      if (action === 'backup') {
+        const ts = new Date().toISOString().replace(/[:.]/g, '-');
+        const cmd = `if [ -e ${JSON.stringify(`${KINDLE_ROOT}/extensions/${id}`)} ]; then tar -czf ${JSON.stringify(`${BACKUP_DIR}/${id}-${ts}.tar.gz`)} -C ${JSON.stringify(`${KINDLE_ROOT}/extensions`)} ${JSON.stringify(id)} && echo BACKED_UP; elif [ -e ${JSON.stringify(`${KINDLE_ROOT}/documents/${id}`)} ]; then tar -czf ${JSON.stringify(`${BACKUP_DIR}/${id}-${ts}.tar.gz`)} -C ${JSON.stringify(`${KINDLE_ROOT}/documents`)} ${JSON.stringify(id)} && echo BACKED_UP; else echo NOT_FOUND; fi`;
+        const br = await ssh(cmd, { timeout: 30000 });
+        if (br.code !== 0) {
+          return json(502, { ok: false, action, id, message: br.stderr.trim() || `backup failed (${br.code})` });
+        }
+        const found = (br.stdout || '').includes('BACKED_UP');
+        return json(200, {
+          ok: found,
+          action,
+          id,
+          message: found ? `Backup saved to ${BACKUP_DIR}/${id}-${ts}.tar.gz` : `No matching app found for "${id}" in extensions or documents; backup directory is ready.`,
+        });
+      }
+      return json(200, {
+        ok: true,
+        action,
+        id,
+        message: `${action} prepared for "${id}". Backup directory ensured at ${BACKUP_DIR}. Upload the target package via /api/kindle/install to apply safely without deleting critical system paths.`,
+      });
     }
 
     // static

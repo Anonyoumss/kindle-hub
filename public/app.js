@@ -16,7 +16,12 @@ const ICON_FILE = '<span class="fs-ic" aria-hidden="true"><svg viewBox="0 0 24 2
 
 let SNAP = null;
 let BRIDGE = localStorage.getItem('kh-bridge') || 'http://localhost:8787';
-let LIVE = { online: false, host: '' };
+let LIVE = { online: false, bridgeUp: false, host: '' };
+
+function fmtVer(v) {
+  if (!v) return '-';
+  return String(v).replace(/^v{2,}/i, 'v');
+}
 
 function toast(m, ms = 2400) {
   const t = $('#toast');
@@ -103,22 +108,32 @@ async function refreshLive() {
   $('#liveDotTxt').textContent = 'checking...';
   try {
     const h = await api('/api/health');
-    LIVE = { online: true, host: h.host };
+    LIVE = { online: true, bridgeUp: true, host: h.host };
     $('#liveDot').className = 'chip ok';
     $('#liveDotTxt').textContent = 'bridge online · ' + (h.kindle || 'kindle');
   } catch (e) {
-    LIVE = { online: false };
-    $('#liveDot').className = 'chip bad';
-    $('#liveDotTxt').textContent = 'bridge offline';
+    if (e.status === 503) {
+      LIVE = { online: false, bridgeUp: true, host: e.data?.host || '' };
+      $('#liveDot').className = 'chip warn';
+      $('#liveDotTxt').textContent = 'bridge online · kindle offline';
+    } else {
+      LIVE = { online: false, bridgeUp: false, host: '' };
+      $('#liveDot').className = 'chip bad';
+      $('#liveDotTxt').textContent = 'bridge offline';
+    }
   }
   renderLiveStatus();
 }
 function renderLiveStatus() {
   const el = $('#liveStatusBox');
   if (!el) return;
-  el.innerHTML = LIVE.online
-    ? `<span style="color:var(--sys-secondary);font-weight:700">Online:</span> Kindle ${esc(LIVE.host)}`
-    : `<span style="color:var(--sys-error);font-weight:700">Offline:</span> start <span class="mono">node bridge/server.mjs</span>`;
+  if (LIVE.online) {
+    el.innerHTML = `<span style="color:var(--sys-secondary);font-weight:700">Online:</span> Kindle ${esc(LIVE.host)}`;
+  } else if (LIVE.bridgeUp) {
+    el.innerHTML = `<span style="color:var(--sys-warn);font-weight:700">Bridge online, Kindle offline:</span> check USB/WiFi connection${LIVE.host ? ` (${esc(LIVE.host)})` : ''}`;
+  } else {
+    el.innerHTML = `<span style="color:var(--sys-error);font-weight:700">Bridge offline:</span> start <span class="mono">node bridge/server.mjs</span>`;
+  }
 }
 
 /* ---------- data load ---------- */
@@ -157,7 +172,7 @@ function renderAll() {
   $('#dashDevice').innerHTML = `<dl class="kv">
     <dt>Model</dt><dd>${esc(d.model)}</dd>
     <dt>Firmware</dt><dd class="mono">${esc(d.firmware)}</dd>
-    <dt>KOReader</dt><dd class="mono">${esc(d.koreader)}</dd>
+    <dt>KOReader</dt><dd class="mono">${esc(fmtVer(d.koreader))}</dd>
     <dt>Jailbreak</dt><dd>${esc(d.jailbreak)}</dd>
     <dt>SSH</dt><dd class="mono">${d.ssh.user}@${d.ssh.host}:${d.ssh.port}</dd>
     <dt>ScreenCtrl</dt><dd class="mono">:${d.screenControl.port}</dd></dl>`;
@@ -173,7 +188,7 @@ function renderAll() {
   $('#deviceKv').innerHTML = `<dl class="kv">
     <dt>Model</dt><dd>${esc(d.model)}</dd>
     <dt>Firmware</dt><dd class="mono">${esc(d.firmware)}</dd>
-    <dt>KOReader</dt><dd class="mono">${esc(d.koreader)}</dd>
+    <dt>KOReader</dt><dd class="mono">${esc(fmtVer(d.koreader))}</dd>
     <dt>Jailbreak</dt><dd>${esc(d.jailbreak)}</dd>
     <dt>Launcher</dt><dd>KUAL (${esc(d.kual)})</dd>
     <dt>Network hack</dt><dd class="mono">${esc(d.usbnetlite)}</dd>
@@ -281,7 +296,7 @@ function renderLive() {
       $('#bridgeProg').style.width = '0';
     }
   });
-  $('#btnScreenControl').onclick = () => window.open(`http://${SNAP?.device?.ssh?.host || '192.168.15.244'}:${SNAP?.device?.screenControl?.port || 1000}/`, '_blank');
+  $('#btnScreenControl').onclick = () => window.open(`http://${LIVE.host || SNAP?.device?.ssh?.host || '192.168.15.244'}:${SNAP?.device?.screenControl?.port || 1000}/`, '_blank');
   $('#btnKoreaderRemote').onclick = () => toast('KOReader: Menu, Network, Remote server (enable on device)');
   $('#discoverBtn').onclick = async () => {
     $('#discoverStatus').textContent = 'Scanning LAN for Kindle SSH...';
@@ -295,7 +310,29 @@ function renderLive() {
       $('#discoverStatus').textContent = 'Discover failed: ' + e.message;
     }
   };
-  $('#liveRoot').onclick = () => liveLs('/');
+  $('#telemetryRefresh')?.addEventListener('click', refreshTelemetry);
+  $('#connectedRefresh')?.addEventListener('click', refreshConnected);
+  $('#btnStartScreenControl')?.addEventListener('click', startScreenControl);
+  const bSlider = $('#brightnessSlider');
+  if (bSlider) {
+    bSlider.oninput = e => { $('#brightnessVal').textContent = e.target.value; };
+    bSlider.onchange = async e => {
+      const v = Number(e.target.value);
+      try {
+        await api('/api/kindle/brightness?value=' + encodeURIComponent(v), { method: 'POST' });
+        $('#brightnessVal').textContent = String(v);
+        toast('Brightness set to ' + v);
+      } catch (err) {
+        toast('Brightness failed: ' + err.message);
+      }
+    };
+  }
+  $$('#livePlaces .fm-place').forEach(btn => {
+    btn.onclick = () => liveLs(btn.dataset.path);
+  });
+  $('#liveRefresh')?.addEventListener('click', () => liveLs(_liveCwd));
+  $('#liveViewList')?.addEventListener('click', () => setLiveView('list'));
+  $('#liveViewGrid')?.addEventListener('click', () => setLiveView('grid'));
   $('#lapNotifyBtn').onclick = async () => {
     const m = $('#lapNotify').value || 'Kindle Hub';
     const r = await api('/api/laptop/notify?msg=' + encodeURIComponent(m), { method: 'POST' }).catch(e => ({ error: e.message }));
@@ -327,6 +364,8 @@ function renderLive() {
     }
   };
   liveLs('/');
+  refreshTelemetry();
+  refreshConnected();
   refreshAudio();
   loadInstallCatalog();
   $('#audioMuteBtn').onclick = () => {
@@ -379,6 +418,76 @@ async function sendAudioAction(action, value) {
   }
 }
 
+async function refreshTelemetry() {
+  if (!$('#telemetryCard')) return;
+  try {
+    const t = await api('/api/kindle/telemetry');
+    const bat = t.battery ?? t.batteryPct ?? t.batteryLevel;
+    $('#telBattery').textContent = bat != null ? `${bat}%` : '--%';
+    const bri = t.brightness ?? t.frontlight;
+    if (bri != null && $('#brightnessSlider')) {
+      $('#brightnessSlider').value = String(bri);
+      $('#brightnessVal').textContent = String(bri);
+    }
+    const mem = typeof t.memory === 'object' && t.memory
+      ? `${t.memory.used || ''}${t.memory.total ? ' / ' + t.memory.total : ''}`.trim()
+      : (t.memory || '--');
+    const disk = typeof t.disk === 'object' && t.disk
+      ? `${t.disk.used || ''}${t.disk.total ? ' / ' + t.disk.total : ''}`.trim()
+      : (t.disk || '--');
+    $('#telMemory').textContent = mem || '--';
+    $('#telDisk').textContent = disk || '--';
+    const sc = Boolean(t.screenControlRunning ?? t.screenControl?.running ?? (t.screenControl === 'running'));
+    const scEl = $('#telScreenCtrl');
+    scEl.textContent = sc ? 'Running' : 'Stopped';
+    scEl.style.color = sc ? 'var(--sys-secondary)' : 'var(--sys-on-surface-variant)';
+  } catch {
+    $('#telBattery').textContent = '--%';
+    $('#telMemory').textContent = '--';
+    $('#telDisk').textContent = '--';
+    $('#telScreenCtrl').textContent = 'Offline';
+    $('#telScreenCtrl').style.color = 'var(--sys-error)';
+  }
+}
+
+async function startScreenControl() {
+  const msg = $('#screenCtrlMsg');
+  const host = LIVE.host || SNAP?.device?.ssh?.host || '192.168.15.244';
+  const port = SNAP?.device?.screenControl?.port || 1000;
+  if (msg) msg.textContent = 'Starting ScreenControl...';
+  try {
+    await api('/api/kindle/screencontrol/start', { method: 'POST' });
+    if (msg) msg.textContent = 'Running';
+    toast('ScreenControl started');
+    refreshTelemetry();
+    window.open(`http://${host}:${port}/`, '_blank');
+  } catch (e) {
+    if (msg) msg.textContent = 'Failed: ' + e.message;
+    toast('ScreenControl failed: ' + e.message);
+  }
+}
+
+async function refreshConnected() {
+  const el = $('#connectedList');
+  if (!el) return;
+  try {
+    const r = await api('/api/kindle/connected');
+    const items = Array.isArray(r) ? r : (r.devices || r.items || []);
+    if (!items.length) {
+      el.innerHTML = '<div class="empty" style="padding:14px">No connected devices reported.</div>';
+      return;
+    }
+    el.innerHTML = items.map(d => {
+      const label = d.name || d.host || d.path || d.id || 'Device';
+      const detail = [d.type || d.transport, d.host || d.ip || d.path].filter(Boolean).join(' · ');
+      const ok = d.online !== false && d.status !== 'offline';
+      return `<div class="conn-row"><div style="min-width:0"><b>${esc(label)}</b>${detail ? `<div class="meta mono" style="margin:0">${esc(detail)}</div>` : ''}</div><span class="badge ${ok ? 'safe' : 'verify'}">${ok ? 'Online' : 'Offline'}</span></div>`;
+    }).join('');
+  } catch {
+    el.innerHTML = '<div class="note warn" style="margin-bottom:0">Connected devices unavailable while bridge is offline.</div>';
+  }
+}
+
 async function loadInstallCatalog() {
   const el = $('#installCatalog');
   if (!el) return;
@@ -390,11 +499,35 @@ async function loadInstallCatalog() {
       el.innerHTML = '<div class="meta">No catalog packages available.</div>';
       return;
     }
-    el.innerHTML = items.map(it =>
-      `<div class="install-item"><div class="install-item-info"><b>${esc(it.name || it.id)}</b><div class="meta">${esc(it.description || it.desc || '')}${it.dest ? ` · <span class="mono">${esc(it.dest)}</span>` : ''}</div></div>${it.url ? `<a class="btn btn-outline small" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Download</a>` : ''}</div>`
-    ).join('');
+    el.innerHTML = items.map(it => {
+      const id = String(it.id || it.name || '');
+      return `<div class="install-item" data-app-id="${esc(id)}"><div class="install-item-info"><b>${esc(it.name || it.id)}</b><div class="meta">${esc(it.description || it.desc || '')}${it.dest ? ` · <span class="mono">${esc(it.dest)}</span>` : ''}</div><div class="install-item-status" id="app-st-${esc(id)}"></div></div><div class="install-actions"><button type="button" class="btn btn-outline small" data-app-action="backup" data-id="${esc(id)}">Backup</button><button type="button" class="btn btn-tonal small" data-app-action="update" data-id="${esc(id)}">Update</button><button type="button" class="btn btn-outline small" data-app-action="downgrade" data-id="${esc(id)}">Downgrade</button>${it.url ? `<a class="btn btn-outline small" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Download</a>` : ''}</div></div>`;
+    }).join('');
+    $$('#installCatalog [data-app-action]').forEach(btn => {
+      btn.onclick = () => runAppAction(btn.dataset.id, btn.dataset.appAction);
+    });
   } catch {
     el.innerHTML = '<div class="note warn" style="margin-bottom:0">Catalog unavailable while bridge is offline. Start <span class="mono">node bridge/server.mjs</span> to load curated apps or upload a local package.</div>';
+  }
+}
+
+async function runAppAction(id, action) {
+  const st = document.getElementById('app-st-' + id);
+  if (st) {
+    st.className = 'install-item-status';
+    st.textContent = `Running ${action}...`;
+  }
+  try {
+    const r = await api(`/api/kindle/app-action?id=${encodeURIComponent(id)}&action=${encodeURIComponent(action)}`, { method: 'POST' });
+    const msg = r?.message || r?.status || `${action} complete`;
+    if (st) st.textContent = msg;
+    toast(`${id}: ${msg}`);
+  } catch (e) {
+    if (st) {
+      st.className = 'install-item-status err';
+      st.textContent = `${action} failed: ${e.message}`;
+    }
+    toast(`${action} failed: ${e.message}`);
   }
 }
 
@@ -428,19 +561,78 @@ $('#installFile')?.addEventListener('change', async e => {
 });
 
 let _liveCwd = '/';
-window.liveLs = async function (p) {
-  _liveCwd = p;
-  $('#livePath').textContent = p;
-  $('#liveRows').innerHTML = '<tr><td colspan="4"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></td></tr>';
-  try {
-    const r = await api('/api/ls?path=' + encodeURIComponent(p));
-    const parent = p !== '/'
-      ? `<tr><td class="mono">${ICON_FOLDER}..</td><td></td><td></td><td><button type="button" class="btn btn-outline small" onclick="liveLs('${esc(p.split('/').slice(0, -1).join('/') || '/')}')">Open</button></td></tr>`
+let _liveViewMode = 'list';
+let _liveEntries = [];
+
+function setLiveView(mode) {
+  _liveViewMode = mode === 'grid' ? 'grid' : 'list';
+  const listWrap = $('#liveListWrap');
+  const grid = $('#liveGrid');
+  if (listWrap) listWrap.hidden = _liveViewMode !== 'list';
+  if (grid) grid.hidden = _liveViewMode !== 'grid';
+  $('#liveViewList')?.setAttribute('aria-pressed', String(_liveViewMode === 'list'));
+  $('#liveViewGrid')?.setAttribute('aria-pressed', String(_liveViewMode === 'grid'));
+}
+
+function renderLiveBreadcrumbs(p) {
+  const bc = $('#liveBreadcrumbs');
+  if (!bc) return;
+  const clean = (!p || p === '/') ? '' : String(p).replace(/^\/+|\/+$/g, '');
+  const parts = clean ? clean.split('/') : [];
+  let html = `<button type="button" class="fm-crumb" data-path="/">Root</button>`;
+  let acc = '';
+  for (const part of parts) {
+    acc = acc ? acc + '/' + part : part;
+    html += `<span class="fm-crumb-sep" aria-hidden="true">/</span><button type="button" class="fm-crumb" data-path="${esc(acc)}">${esc(part)}</button>`;
+  }
+  bc.innerHTML = html;
+  bc.querySelectorAll('.fm-crumb').forEach(btn => {
+    btn.onclick = () => liveLs(btn.dataset.path);
+  });
+  $$('#livePlaces .fm-place').forEach(btn => {
+    const bp = btn.dataset.path;
+    btn.classList.toggle('on', bp === p || (bp === '/' && (!p || p === '/')));
+  });
+}
+
+function renderLiveEntries(p, entries) {
+  const norm = (!p || p === '/') ? '' : String(p).replace(/^\/+|\/+$/g, '');
+  const parentPath = norm.includes('/') ? norm.split('/').slice(0, -1).join('/') : '/';
+  const parentRow = norm
+    ? `<tr><td class="mono">${ICON_FOLDER}..</td><td></td><td></td><td><button type="button" class="btn btn-outline small" onclick="liveLs('${esc(parentPath)}')">Open</button></td></tr>`
+    : '';
+  const listHtml = parentRow + (entries.map(e => {
+    const full = norm ? `${norm}/${e.name}` : e.name;
+    return `<tr><td class="mono">${e.dir ? ICON_FOLDER : ICON_FILE}${esc(e.name)}</td><td class="sz">${e.dir ? '' : fmt(e.size)}</td><td class="sz">${e.mtime ? new Date(e.mtime * 1000).toLocaleString() : ''}</td><td>${e.dir ? `<button type="button" class="btn btn-outline small" onclick="liveLs('${esc(full)}')">Open</button>` : `<button type="button" class="btn btn-outline small" onclick="liveDl('${esc(full)}','${esc(e.name)}')">Download</button>`}</td></tr>`;
+  }).join('') || '<tr><td colspan="4" class="empty">Empty directory</td></tr>');
+  $('#liveRows').innerHTML = listHtml;
+
+  const gridEl = $('#liveGrid');
+  if (gridEl) {
+    const parentCard = norm
+      ? `<div class="fm-card"><div class="fm-card-name mono">${ICON_FOLDER}..</div><div class="fm-card-meta">Parent folder</div><button type="button" class="btn btn-outline small" onclick="liveLs('${esc(parentPath)}')">Open</button></div>`
       : '';
-    $('#liveRows').innerHTML = parent + (r.entries.map(e =>
-      `<tr><td class="mono">${e.dir ? ICON_FOLDER : ICON_FILE}${esc(e.name)}</td><td class="sz">${e.dir ? '' : fmt(e.size)}</td><td class="sz">${e.mtime ? new Date(e.mtime * 1000).toLocaleString() : ''}</td><td>${e.dir ? `<button type="button" class="btn btn-outline small" onclick="liveLs('${esc((p === '/' ? '' : p + '/'))}${esc(e.name)}')">Open</button>` : `<button type="button" class="btn btn-outline small" onclick="liveDl('${esc((p === '/' ? '' : p + '/'))}${esc(e.name)}','${esc(e.name)}')">Download</button>`}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Empty directory</td></tr>');
+    gridEl.innerHTML = parentCard + (entries.map(e => {
+      const full = norm ? `${norm}/${e.name}` : e.name;
+      return `<div class="fm-card"><div class="fm-card-name mono" title="${esc(e.name)}">${e.dir ? ICON_FOLDER : ICON_FILE}${esc(e.name)}</div><div class="fm-card-meta">${e.dir ? 'Folder' : fmt(e.size)}</div>${e.dir ? `<button type="button" class="btn btn-outline small" onclick="liveLs('${esc(full)}')">Open</button>` : `<button type="button" class="btn btn-outline small" onclick="liveDl('${esc(full)}','${esc(e.name)}')">Download</button>`}</div>`;
+    }).join('') || '<div class="empty">Empty directory</div>');
+  }
+}
+
+window.liveLs = async function (p) {
+  _liveCwd = p || '/';
+  renderLiveBreadcrumbs(_liveCwd);
+  $('#liveRows').innerHTML = '<tr><td colspan="4"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></td></tr>';
+  const gridEl = $('#liveGrid');
+  if (gridEl) gridEl.innerHTML = '<div class="skel skel-card"></div><div class="skel skel-card"></div>';
+  try {
+    const r = await api('/api/ls?path=' + encodeURIComponent(_liveCwd));
+    _liveEntries = r.entries || [];
+    renderLiveEntries(_liveCwd, _liveEntries);
   } catch (e) {
-    $('#liveRows').innerHTML = `<tr><td colspan="4" class="empty">${esc(e.message)}: check that the bridge is running and the Kindle is online.</td></tr>`;
+    const msg = `${esc(e.message)}: check that the bridge is running and the Kindle is online.`;
+    $('#liveRows').innerHTML = `<tr><td colspan="4" class="empty">${msg}</td></tr>`;
+    if (gridEl) gridEl.innerHTML = `<div class="empty">${msg}</div>`;
   }
 };
 window.liveDl = async (f, n) => {
