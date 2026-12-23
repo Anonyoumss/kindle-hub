@@ -186,8 +186,10 @@ input[type=text],input[type=password],select{border:1px solid var(--line);backgr
         <div class="row" style="margin-bottom:10px">
           <input type="text" id="bridgeUrl" value="http://localhost:8787" style="flex:1">
           <button class="btn small" id="testBridge">Test</button>
+          <button class="btn secondary small" id="discoverBtn">Find Kindle</button>
         </div>
         <div class="meta" id="bridgeStatus">Not tested yet.</div>
+        <div class="meta" id="discoverStatus"></div>
         <div class="progress"><i id="bridgeProgress"></i></div>
         <div class="row" style="margin-top:14px">
           <button class="btn secondary small" id="btnScreenControl">Open ScreenControl ↗</button>
@@ -205,6 +207,27 @@ input[type=text],input[type=password],select{border:1px solid var(--line);backgr
           <dt>Kindle→laptop</dt><dd>Bridge <span class="mono">/api/exec</span> can be extended with <span class="mono">notify-send</span>/<span class="mono">xdg-open</span> for notifications &amp; file opens.</dd>
           <dt>Audio</dt><dd>Kindle has no audio-out over USB; Bluetooth page-turner/audio routing needs research — parked for now.</dd>
         </dl>
+      </div>
+      <div class="card">
+        <h3>Control this laptop</h3>
+        <div class="meta">Kindle → laptop direction: notify, type, keys, mouse, screenshot (via bridge + ydotool)</div>
+        <div class="row" style="margin-bottom:8px">
+          <input type="text" id="lapNotify" placeholder="notification text…" style="flex:1">
+          <button class="btn secondary small" id="lapNotifyBtn">Notify</button>
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <input type="text" id="lapType" placeholder="text to type into focused window…" style="flex:1">
+          <button class="btn secondary small" id="lapTypeBtn">Type</button>
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <input type="text" id="lapKey" placeholder="key or chord e.g. ctrl+c, alt+tab" style="flex:1">
+          <button class="btn secondary small" id="lapKeyBtn">Send key</button>
+        </div>
+        <div class="row">
+          <button class="btn ghost small" id="lapShot">📷 Screenshot</button>
+          <span class="meta" id="lapShotInfo"></span>
+        </div>
+        <div id="lapShotView" style="margin-top:10px"></div>
       </div>
       <div class="card">
         <h3>Quick actions</h3>
@@ -315,6 +338,24 @@ async function refreshLive(){
   catch(e){$('#bridgeStatus').innerHTML='<span style="color:var(--bad);font-weight:700">offline</span> — start <span class="mono">node bridge/server.mjs</span> on your laptop';$('#livePill').className='pill off';$('#livePill').innerHTML='<span class="dot"></span>bridge: offline'}
 }
 $('#testBridge').onclick=refreshLive;
+$('#discoverBtn').onclick=async()=>{
+  $('#discoverStatus').textContent='scanning LAN for kindle ssh…';
+  try{const d=await api('/api/discover');
+    $('#discoverStatus').innerHTML=d.kindleHosts.length
+      ?`<span style="color:var(--good);font-weight:700">found kindle at ${d.kindleHosts.join(', ')}</span> — bridge will use it`
+      :`no kindle ssh found. port-22 hosts seen: ${d.sshHosts.join(', ')||'none'} — is the Kindle on this WiFi? (check it isn't in USB-storage mode)`;
+  }catch(e){$('#discoverStatus').textContent='discover failed: '+e.message}
+};
+// laptop control
+const lap=async(path)=>{try{const r=await api(path,{method:'POST'});return r}catch(e){return{error:e.message}}};
+$('#lapNotifyBtn').onclick=async()=>{const m=$('#lapNotify').value||'Kindle Hub';const r=await lap('/api/laptop/notify?msg='+encodeURIComponent(m));toast(r.ok?'notification sent':('notify failed: '+(r.error||r.stderr||'')))};
+$('#lapTypeBtn').onclick=async()=>{const t=$('#lapType').value;if(!t)return;$('#lapType').value='';const r=await lap('/api/laptop/type?text='+encodeURIComponent(t));toast(r.ok?`typed ${t.length} chars`:'type failed: '+(r.error||r.stderr||''))};
+$('#lapKeyBtn').onclick=async()=>{const k=$('#lapKey').value.trim();if(!k)return;const r=await lap('/api/laptop/key?key='+encodeURIComponent(k));toast(r.ok?'key sent':'key failed: '+(r.error||r.stderr||''))};
+$('#lapShot').onclick=async()=>{ $('#lapShotInfo').textContent='capturing…';
+  try{const r=await fetch(BRIDGE()+'/api/laptop/screenshot');if(!r.ok)throw new Error('HTTP '+r.status);
+    const b=await r.blob();$('#lapShotView').innerHTML=`<img src="${URL.createObjectURL(b)}" style="max-width:100%;border-radius:12px;border:1px solid var(--line)">`;
+    $('#lapShotInfo').textContent='';
+  }catch(e){$('#lapShotInfo').textContent='screenshot failed: '+e.message}};
 $('#btnScreenControl').onclick=()=>window.open(`http://${KHOST()}:${SNAP?.device?.screenControl?.port||1000}/`,'_blank');
 $('#btnKoreaderRemote').onclick=()=>toast('KOReader: Menu → Network → Remote server (enable on device)');
 const ACTIONS=[['df -h','Disk free'),['du -sh /mnt/us/* 2>/dev/null | sort -rh | head -15','Top folders'),['ps aux | head -20','Processes'),['cat /proc/meminfo | head -5','Memory'),['ls /mnt/us','Root listing')];
