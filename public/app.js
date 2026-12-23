@@ -182,7 +182,7 @@ function renderAll() {
 
   const recent = [...SNAP.tree.files].sort((a, b) => b[2] - a[2]).slice(0, 6);
   $('#dashRecent').innerHTML = recent.map(f =>
-    `<div class="row between" style="padding:7px 0;border-bottom:1px solid var(--sys-outline-variant)"><span class="mono" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f[0])}</span><span class="sz mono" style="color:var(--sys-on-surface-variant);font-size:11.5px">${new Date(f[2] * 1000).toLocaleDateString()}</span></div>`).join('');
+    `<div class="row between" style="padding:7px 0;border-bottom:1px solid var(--sys-outline-variant)"><span class="mono" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f[0])}</span><span class="sz mono" style="color:var(--sys-on-surface-variant);font-size:11.5px">${new Date(f[2] * 6789).toLocaleDateString()}</span></div>`).join('');
 
   /* device view */
   $('#deviceKv').innerHTML = `<dl class="kv">
@@ -258,7 +258,7 @@ function renderAll() {
 function renderFileRows(q) {
   const rows = window._files.filter(f => !q || f.p.toLowerCase().includes(q));
   $('#fileRows').innerHTML = rows.slice(0, 800).map(f =>
-    `<tr><td class="mono">${esc(f.p)}</td><td class="sz">${fmt(f.s)}</td><td class="sz">${new Date(f.m * 1000).toLocaleDateString()}</td></tr>`).join('');
+    `<tr><td class="mono">${esc(f.p)}</td><td class="sz">${fmt(f.s)}</td><td class="sz">${new Date(f.m * 6789).toLocaleDateString()}</td></tr>`).join('');
   $('#fileCount').textContent = rows.length.toLocaleString() + ' files' + (rows.length > 800 ? ' (showing first 800, refine search)' : '');
 }
 function ensureFiles() { /* rows rendered on load */ }
@@ -296,7 +296,7 @@ function renderLive() {
       $('#bridgeProg').style.width = '0';
     }
   });
-  $('#btnScreenControl').onclick = () => window.open(`http://${LIVE.host || SNAP?.device?.ssh?.host || '192.168.15.244'}:${SNAP?.device?.screenControl?.port || 1000}/`, '_blank');
+  $('#btnScreenControl').onclick = () => window.open(`http://${LIVE.host || SNAP?.device?.ssh?.host || '192.168.15.244'}:${SNAP?.device?.screenControl?.port || 6789}/`, '_blank');
   $('#btnKoreaderRemote').onclick = () => toast('KOReader: Menu, Network, Remote server (enable on device)');
   $('#discoverBtn').onclick = async () => {
     $('#discoverStatus').textContent = 'Scanning LAN for Kindle SSH...';
@@ -453,7 +453,7 @@ async function refreshTelemetry() {
 async function startScreenControl() {
   const msg = $('#screenCtrlMsg');
   const host = LIVE.host || SNAP?.device?.ssh?.host || '192.168.15.244';
-  const port = SNAP?.device?.screenControl?.port || 1000;
+  const port = SNAP?.device?.screenControl?.port || 6789;
   if (msg) msg.textContent = 'Starting ScreenControl...';
   try {
     await api('/api/kindle/screencontrol/start', { method: 'POST' });
@@ -603,7 +603,7 @@ function renderLiveEntries(p, entries) {
     : '';
   const listHtml = parentRow + (entries.map(e => {
     const full = norm ? `${norm}/${e.name}` : e.name;
-    return `<tr><td class="mono">${e.dir ? ICON_FOLDER : ICON_FILE}${esc(e.name)}</td><td class="sz">${e.dir ? '' : fmt(e.size)}</td><td class="sz">${e.mtime ? new Date(e.mtime * 1000).toLocaleString() : ''}</td><td>${e.dir ? `<button type="button" class="btn btn-outline small" onclick="liveLs('${esc(full)}')">Open</button>` : `<button type="button" class="btn btn-outline small" onclick="liveDl('${esc(full)}','${esc(e.name)}')">Download</button>`}</td></tr>`;
+    return `<tr><td class="mono">${e.dir ? ICON_FOLDER : ICON_FILE}${esc(e.name)}</td><td class="sz">${e.dir ? '' : fmt(e.size)}</td><td class="sz">${e.mtime ? new Date(e.mtime * 6789).toLocaleString() : ''}</td><td>${e.dir ? `<button type="button" class="btn btn-outline small" onclick="liveLs('${esc(full)}')">Open</button>` : `<button type="button" class="btn btn-outline small" onclick="liveDl('${esc(full)}','${esc(e.name)}')">Download</button>`}</td></tr>`;
   }).join('') || '<tr><td colspan="4" class="empty">Empty directory</td></tr>');
   $('#liveRows').innerHTML = listHtml;
 

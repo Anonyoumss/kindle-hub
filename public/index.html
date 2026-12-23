@@ -126,7 +126,7 @@
             <dl class="kv">
               <dt>SSH (usbnetlite)</dt><dd class="mono">ssh -i ~/.ssh/kindle_hub kindle@192.168.15.244</dd>
               <dt>WiFi SSH</dt><dd class="mono">ssh kindle@&lt;kindle-wifi-ip&gt; (USE_WIFI=true)</dd>
-              <dt>ScreenControl</dt><dd class="mono">http://&lt;kindle-ip&gt;:1000/ (run screenControl.sh on device)</dd>
+              <dt>ScreenControl</dt><dd class="mono">http://&lt;kindle-ip&gt;:6789/ (run screenControl.sh on device)</dd>
               <dt>KOReader remote</dt><dd>KOReader: Menu, Network, Remote server</dd>
               <dt>Bridge</dt><dd class="mono">node bridge/server.mjs on port 8787</dd>
             </dl>
@@ -370,7 +370,7 @@
           <div class="meta">Paths to full wireless freedom</div>
           <dl class="kv">
             <dt>Wireless sync</dt><dd><b>Syncthing</b> in Alpine and laptop for two-way sync of documents/.</dd>
-            <dt>Screen control</dt><dd><b>VNC</b> (xtightvncserver) in Alpine for full desktop view; ScreenControl (:1000) for quick taps.</dd>
+            <dt>Screen control</dt><dd><b>VNC</b> (xtightvncserver) in Alpine for full desktop view; ScreenControl (:6789) for quick taps.</dd>
             <dt>KOReader remote</dt><dd>KOReader: Menu, Network, Remote server provides a web UI for books.</dd>
             <dt>Kindle to laptop</dt><dd>Bridge <span class="mono">/api/laptop/*</span> supports notify, type, keys, and screenshot.</dd>
             <dt>Audio</dt><dd>No USB audio on Kindle; Bluetooth page-turner support pending research.</dd>

@@ -503,7 +503,7 @@ const server = http.createServer(async (req, res) => {
         'echo "UPTIME=$(uptime 2>/dev/null)"',
         'echo "MEM=$(free -m 2>/dev/null | awk \'/^Mem:/{print $2" "$3}\')"',
         'echo "DISK=$(df -h /mnt/us 2>/dev/null | awk \'NR==2{print $2" "$3" "$4}\')"',
-        'netstat -tln 2>/dev/null | grep -q ":1000 " && echo "SC=1" || echo "SC=0"'
+        'netstat -tln 2>/dev/null | grep -q ":6789 " && echo "SC=1" || echo "SC=0"'
       ].join('; ');
       const r = await ssh(cmd, { timeout: 10000 });
       if (r.code !== 0 && isKindleOffline(r)) {
@@ -558,7 +558,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/kindle/screencontrol/start' && req.method === 'POST') {
-      const checkCmd = 'netstat -tln 2>/dev/null | grep -q ":1000 " && echo RUNNING || (nohup sh /mnt/us/documents/screenControl.sh >/tmp/screencontrol.log 2>&1 & echo STARTED)';
+      const checkCmd = 'netstat -tln 2>/dev/null | grep -q ":6789 " && echo RUNNING || (nohup sh /mnt/us/documents/screenControl.sh >/tmp/screencontrol.log 2>&1 & echo STARTED)';
       const r = await ssh(checkCmd, { timeout: 10000 });
       if (r.code !== 0 && isKindleOffline(r)) {
         return json(503, { ok: false, error: 'Kindle is offline or unreachable over SSH.', code: r.code });
@@ -566,7 +566,7 @@ const server = http.createServer(async (req, res) => {
       const alreadyRunning = (r.stdout || '').includes('RUNNING');
       return json(200, {
         ok: true,
-        url: `http://${currentHost}:1000/`,
+        url: `http://${currentHost}:6789/`,
         alreadyRunning,
       });
     }
