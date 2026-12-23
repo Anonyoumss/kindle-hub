@@ -196,6 +196,17 @@ input[type=text],input[type=password],select{border:1px solid var(--line);backgr
         <div class="meta" style="margin-top:8px">ScreenControl serves its own web UI from the Kindle (port 1000). usbnetlite SSH: <span class="mono">ssh kindle@192.168.15.244</span> (password: kindle)</div>
       </div>
       <div class="card">
+        <h3>Integrations & roadmap</h3>
+        <div class="meta">Ways to go beyond USB — pick one to wire up next</div>
+        <dl class="kv">
+          <dt>Wireless sync</dt><dd><b>Syncthing</b> — install in Alpine Linux on the Kindle + laptop; auto-sync <span class="mono">documents/</span> both ways.</dd>
+          <dt>Screen control</dt><dd><b>KUAL ScreenControl</b> (port 1000, already installed) for Kindle→browser control; <b>VNC</b> in Alpine for full desktop view.</dd>
+          <dt>KOReader remote</dt><dd>KOReader → Menu → Network → <b>Remote server</b> gives a web UI to browse/send books.</dd>
+          <dt>Kindle→laptop</dt><dd>Bridge <span class="mono">/api/exec</span> can be extended with <span class="mono">notify-send</span>/<span class="mono">xdg-open</span> for notifications &amp; file opens.</dd>
+          <dt>Audio</dt><dd>Kindle has no audio-out over USB; Bluetooth page-turner/audio routing needs research — parked for now.</dd>
+        </dl>
+      </div>
+      <div class="card">
         <h3>Quick actions</h3>
         <div class="meta">Safe, read-only commands run on the Kindle via the bridge</div>
         <div class="row" id="quickActions" style="margin-bottom:10px"></div>
@@ -208,6 +219,8 @@ input[type=text],input[type=password],select{border:1px solid var(--line);backgr
       <div class="row" style="margin-bottom:10px">
         <button class="btn ghost small" id="liveRoot">/ (root)</button>
         <span class="mono" id="livePath" style="color:var(--muted)">/</span>
+        <span class="spacer"></span>
+        <label class="btn ghost small" style="cursor:pointer">⬆ upload here<input type="file" id="liveUpload" style="display:none"></label>
       </div>
       <div class="scroll"><table class="treetable"><thead><tr><th>Name</th><th>Size</th><th>Modified</th><th></th></tr></thead><tbody id="liveRows"></tbody></table></div>
     </div>
@@ -311,7 +324,9 @@ document.querySelectorAll('#quickActions button').forEach(b=>b.onclick=async()=>
   try{const r=await api('/api/exec?q='+encodeURIComponent(b.dataset.c));$('#execOut').textContent='$ '+b.dataset.c+'\n\n'+(r.stdout||'')+(r.stderr?'\n[stderr]\n'+r.stderr:'');$('#bridgeProgress').style.width='100%';setTimeout(()=>$('#bridgeProgress').style.width='0',800)}
   catch(e){$('#execOut').textContent='bridge offline: '+e.message;$('#bridgeProgress').style.width='0'}
 });
+let _liveCwd='/';
 async function liveLs(p){
+  _liveCwd=p;
   $('#livePath').textContent=p;$('#liveRows').innerHTML='<tr><td colspan="4" class="empty">loading…</td></tr>';
   try{const r=await api('/api/ls?path='+encodeURIComponent(p));
     $('#liveRows').innerHTML=(p!=='/'?`<tr><td class="mono">📁 ..</td><td></td><td></td><td><button class="btn ghost small" onclick="liveLs('${esc(p.split('/').slice(0,-1).join('/')||'/')}')">open</button></td></tr>`:'')+
@@ -321,6 +336,15 @@ async function liveLs(p){
 window.liveLs=liveLs;
 window.liveDl=async(f,n)=>{try{const r=await fetch(BRIDGE()+'/api/download?path='+encodeURIComponent(f));if(!r.ok)throw new Error('HTTP '+r.status);const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();toast('downloaded '+n)}catch(e){toast('download failed: '+e.message)}};
 $('#liveRoot').onclick=()=>liveLs('/');
+$('#liveUpload').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const dest=(_liveCwd==='/'?'':_liveCwd)+'/'+f.name;
+  if(!confirm(`Upload "${f.name}" (${fmt(f.size)}) to kindle:${dest}?`))return;
+  try{const r=await fetch(BRIDGE()+'/api/upload?path='+encodeURIComponent(dest),{method:'POST',body:f});
+    const j=await r.json();toast(r.ok?'uploaded '+f.name:'upload failed: '+(j.error||j.stderr||r.status));}
+  catch(err){toast('upload failed: '+err.message)}
+  e.target.value='';
+};
 
 load();
 </script>
