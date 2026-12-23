@@ -41,7 +41,7 @@ const HOST_FILE = path.join(__dirname, 'kindle-host.txt');
 let currentHost = process.env.KINDLE_HOST
   || (fs.existsSync(HOST_FILE) ? fs.readFileSync(HOST_FILE, 'utf8').trim() : '')
   || '192.168.15.244';
-const KINDLE_USER = process.env.KINDLE_USER || 'kindle';
+const KINDLE_USER = process.env.KINDLE_USER || 'root';
 const KINDLE_PASS = process.env.KINDLE_PASS || 'kindle';
 const KINDLE_ROOT = '/mnt/us';
 const TIMEOUT = Number(process.env.SSH_TIMEOUT || 15000);
