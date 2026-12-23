@@ -1,0 +1,16 @@
+[Unit]
+Description=Kindle Hub bridge (kindle SSH proxy + laptop control API)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/kindle-hub
+ExecStart=/usr/bin/node bridge/server.mjs
+Restart=on-failure
+RestartSec=3
+Environment=KINDLE_HOST=192.168.15.244
+Environment=KINDLE_USER=kindle
+
+[Install]
+WantedBy=default.target

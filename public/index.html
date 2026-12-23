@@ -195,7 +195,8 @@ input[type=text],input[type=password],select{border:1px solid var(--line);backgr
           <button class="btn secondary small" id="btnScreenControl">Open ScreenControl ↗</button>
           <button class="btn secondary small" id="btnKoreaderRemote">KOReader remote info</button>
         </div>
-        <div class="meta" style="margin-top:8px">ScreenControl serves its own web UI from the Kindle (port 1000). usbnetlite SSH: <span class="mono">ssh kindle@192.168.15.244</span> (password: kindle)</div>
+        <div class="meta" style="margin-top:8px">ScreenControl serves its own web UI from the Kindle (port 1000). usbnetlite SSH: <span class="mono">ssh kindle@192.168.15.244</span> (key installed: <span class="mono">~/.ssh/kindle_hub</span>)</div>
+        <div class="note" style="margin-top:10px;font-size:12.5px"><b>Getting online:</b> the Kindle drops WiFi while USB storage is mounted. Two ways in — <b>(a)</b> unmount USB → Kindle joins WiFi → "Find Kindle" above; <b>(b)</b> reboot with USB plugged in → <span class="mono">usbnetlite/auto</span> flag is already set, so it boots into USBNet mode and appears as a USB ethernet device at <span class="mono">192.168.15.244</span> (SSH key auth already installed).</div>
       </div>
       <div class="card">
         <h3>Integrations & roadmap</h3>

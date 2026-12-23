@@ -44,9 +44,12 @@ const TIMEOUT = Number(process.env.SSH_TIMEOUT || 15000);
 
 const HAS_SSHPASS = spawnSync('which', ['sshpass'], { encoding: 'utf8' }).status === 0;
 
+const KINDLE_KEY = process.env.KINDLE_KEY || path.join(os.homedir(), '.ssh', 'kindle_hub');
+
 function sshArgs(remoteCmd) {
   const args = ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
     '-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes'];
+  if (fs.existsSync(KINDLE_KEY)) args.push('-i', KINDLE_KEY);
   if (KINDLE_PASS && HAS_SSHPASS) {
     return { bin: 'sshpass', pre: ['-p', KINDLE_PASS, 'ssh', ...args, `${KINDLE_USER}@${KINDLE_HOST}`, remoteCmd] };
   }
