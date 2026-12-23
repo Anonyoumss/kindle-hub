@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GATVer E-ink</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: #fff; color: #000; font-family: Georgia, serif; }
+  h1 { margin: 0 0 4px; font-size: 26px; border-bottom: 3px solid #000; padding-bottom: 6px; font-family: sans-serif; }
+  .meta { font-family: sans-serif; font-size: 14px; margin: 6px 0 14px; }
+  .card { border: 3px solid #000; padding: 16px; margin-bottom: 14px; }
+  .tag { display: inline-block; border: 2px solid #000; padding: 2px 8px; font-family: sans-serif; font-size: 12px; font-weight: bold; margin-bottom: 10px; }
+  .q { font-size: 20px; line-height: 1.4; margin-bottom: 14px; }
+  .opt { display: block; width: 100%; text-align: left; padding: 12px; margin-bottom: 8px; border: 2px solid #000; background: #fff; color: #000; font-family: sans-serif; font-size: 16px; font-weight: bold; cursor: pointer; }
+  .opt.picked { background: #000; color: #fff; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button, a.btn { padding: 10px 14px; border: 2px solid #000; background: #fff; color: #000; font-family: sans-serif; font-size: 15px; font-weight: bold; text-decoration: none; cursor: pointer; }
+  .ans { margin-top: 12px; padding: 10px; border: 2px solid #000; font-family: sans-serif; font-size: 15px; }
+</style>
+</head>
+<body>
+  <h1>GATVer E-ink</h1>
+  <div class="meta">Question <span id="idx">1</span> / <span id="tot">4</span> · Score: <strong id="score">0</strong></div>
+
+  <div class="card">
+    <div class="tag" id="tag">Analogy</div>
+    <div class="q" id="q"></div>
+    <div id="opts"></div>
+    <div class="ans" id="ans" style="display:none"></div>
+  </div>
+
+  <div class="row">
+    <button onclick="prev()">Prev</button>
+    <button onclick="next()">Next</button>
+    <button onclick="resetQuiz()">Reset</button>
+    <a class="btn" href="focus-eink.html">Focus-Plan</a>
+    <a class="btn" href="kindle.html">Remote</a>
+  </div>
+
+<script>
+  var Q = [
+    { cat: 'Analogy', q: 'Book : Library :: Painting : ?', o: ['Brush', 'Museum', 'Frame', 'Canvas'], a: 1, exp: 'A book is housed in a library; a painting is housed in a museum.' },
+    { cat: 'Synonym', q: 'Choose the closest synonym for: CONCISE', o: ['Lengthy', 'Brief', 'Vague', 'Complex'], a: 1, exp: 'Concise means expressing much in few words (brief).' },
+    { cat: 'Antonym', q: 'Choose the opposite of: ABUNDANT', o: ['Plentiful', 'Scarce', 'Rich', 'Frequent'], a: 1, exp: 'Abundant means plentiful; its opposite is scarce.' },
+    { cat: 'Completion', q: 'Although the instructions were ____, the team finished the assembly quickly.', o: ['clear', 'ambiguous', 'simple', 'familiar'], a: 1, exp: 'The contrast word "Although" signals a negative adjective like ambiguous.' }
+  ];
+  var cur = 0, score = 0, answered = {};
+
+  function render() {
+    var item = Q[cur];
+    document.getElementById('idx').textContent = cur + 1;
+    document.getElementById('tot').textContent = Q.length;
+    document.getElementById('score').textContent = score;
+    document.getElementById('tag').textContent = item.cat;
+    document.getElementById('q').textContent = item.q;
+    var opts = document.getElementById('opts'); opts.innerHTML = '';
+    var ans = document.getElementById('ans');
+    item.o.forEach(function(label, i) {
+      var b = document.createElement('button');
+      b.className = 'opt' + (answered[cur] === i ? ' picked' : '');
+      b.textContent = label;
+      b.onclick = function() {
+        if (answered[cur] === undefined) {
+          answered[cur] = i;
+          if (i === item.a) score++;
+        }
+        render();
+      };
+      opts.appendChild(b);
+    });
+    if (answered[cur] !== undefined) {
+      ans.style.display = 'block';
+      ans.textContent = (answered[cur] === item.a ? 'Correct. ' : 'Answer: ' + item.o[item.a] + '. ') + item.exp;
+    } else {
+      ans.style.display = 'none';
+    }
+  }
+  function prev() { cur = (cur - 1 + Q.length) % Q.length; render(); }
+  function next() { cur = (cur + 1) % Q.length; render(); }
+  function resetQuiz() { cur = 0; score = 0; answered = {}; render(); }
+  render();
+</script>
+</body>
+</html>

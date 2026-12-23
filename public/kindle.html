@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kindle Remote</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px;
+    background: #ffffff; color: #000000;
+    font-family: Georgia, "Times New Roman", serif;
+  }
+  h1 { margin: 0 0 4px; font-size: 26px; border-bottom: 3px solid #000; padding-bottom: 6px; }
+  .sub { font-size: 14px; margin: 4px 0 14px; font-family: sans-serif; }
+  .box { border: 2px solid #000; padding: 12px; margin-bottom: 14px; }
+  .box h2 { margin: 0 0 8px; font-size: 18px; font-family: sans-serif; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button, a.btn {
+    display: inline-block; padding: 12px 16px;
+    border: 2px solid #000; background: #fff; color: #000;
+    font-family: sans-serif; font-size: 16px; font-weight: bold;
+    text-decoration: none; cursor: pointer;
+  }
+  button:active { background: #000; color: #fff; }
+  input[type="text"] {
+    width: 100%; padding: 10px; border: 2px solid #000;
+    font-size: 16px; margin-bottom: 8px; font-family: sans-serif;
+  }
+  #status {
+    margin-top: 10px; padding: 8px; border: 2px solid #000;
+    font-family: sans-serif; font-size: 14px; min-height: 36px;
+  }
+  .big { font-size: 24px; font-weight: bold; font-family: sans-serif; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+  <h1>Kindle Remote</h1>
+  <div class="sub">Control your laptop from the Kindle browser</div>
+
+  <div class="box">
+    <h2>Laptop Audio</h2>
+    <div class="big" id="vol">--%</div>
+    <div class="row">
+      <button onclick="audio('down')">Vol -5%</button>
+      <button onclick="audio('up')">Vol +5%</button>
+      <button onclick="audio('mute')">Mute / Unmute</button>
+      <button onclick="getAudio()">Refresh</button>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>Send Notification</h2>
+    <input type="text" id="msg" placeholder="Message for laptop...">
+    <button onclick="notify()">Send Notify</button>
+  </div>
+
+  <div class="box">
+    <h2>Type &amp; Keys</h2>
+    <input type="text" id="txt" placeholder="Text to type into focused window...">
+    <div class="row" style="margin-bottom:8px">
+      <button onclick="sendType()">Type Text</button>
+    </div>
+    <div class="row">
+      <button onclick="sendKey('enter')">Enter</button>
+      <button onclick="sendKey('space')">Space</button>
+      <button onclick="sendKey('escape')">Esc</button>
+      <button onclick="sendKey('ctrl+c')">Ctrl+C</button>
+      <button onclick="sendKey('alt+tab')">Alt+Tab</button>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>E-ink Apps</h2>
+    <div class="row">
+      <a class="btn" href="focus-eink.html">Focus-Plan</a>
+      <a class="btn" href="gatver-eink.html">GATVer</a>
+      <a class="btn" href="index.html">Full Hub</a>
+    </div>
+  </div>
+
+  <div id="status" aria-live="polite">Ready.</div>
+
+<script>
+  var base = location.origin;
+  function setStatus(s) { document.getElementById('status').textContent = s; }
+  function get(url, cb) {
+    var x = new XMLHttpRequest();
+    x.open('GET', base + url, true);
+    x.onreadystatechange = function() {
+      if (x.readyState === 4) cb(x.status, x.responseText);
+    };
+    x.send();
+  }
+  function post(url, cb) {
+    var x = new XMLHttpRequest();
+    x.open('POST', base + url, true);
+    x.onreadystatechange = function() {
+      if (x.readyState === 4) cb(x.status, x.responseText);
+    };
+    x.send();
+  }
+  function showAudio(st, txt) {
+    if (st !== 200) { setStatus('Audio error: HTTP ' + st); return; }
+    try {
+      var d = JSON.parse(txt);
+      document.getElementById('vol').textContent = d.volume + '%' + (d.muted ? ' (MUTED)' : '');
+      setStatus('Audio updated (' + d.backend + ')');
+    } catch (e) { setStatus('Parse error'); }
+  }
+  function getAudio() { get('/api/laptop/audio', showAudio); }
+  function audio(act) { post('/api/laptop/audio?action=' + act, showAudio); }
+  function notify() {
+    var m = document.getElementById('msg').value || 'Ping from Kindle';
+    post('/api/laptop/notify?msg=' + encodeURIComponent(m), function(st) {
+      setStatus(st === 200 ? 'Notification sent.' : 'Notify failed: HTTP ' + st);
+    });
+  }
+  function sendType() {
+    var t = document.getElementById('txt').value;
+    if (!t) return;
+    post('/api/laptop/type?text=' + encodeURIComponent(t), function(st) {
+      setStatus(st === 200 ? 'Typed text.' : 'Type failed: HTTP ' + st);
+    });
+  }
+  function sendKey(k) {
+    post('/api/laptop/key?key=' + encodeURIComponent(k), function(st) {
+      setStatus(st === 200 ? 'Sent key: ' + k : 'Key failed: HTTP ' + st);
+    });
+  }
+  getAudio();
+</script>
+</body>
+</html>

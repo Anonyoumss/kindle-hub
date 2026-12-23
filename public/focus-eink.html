@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Focus-Plan E-ink</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: #fff; color: #000; font-family: sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 26px; border-bottom: 3px solid #000; padding-bottom: 6px; }
+  .timer { font-size: 64px; font-weight: bold; text-align: center; border: 3px solid #000; padding: 20px 8px; margin: 14px 0; letter-spacing: 2px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-bottom: 12px; }
+  button, a.btn {
+    padding: 12px 16px; border: 2px solid #000; background: #fff; color: #000;
+    font-size: 16px; font-weight: bold; text-decoration: none; cursor: pointer;
+  }
+  button.active, button:active { background: #000; color: #fff; }
+  .box { border: 2px solid #000; padding: 12px; margin-top: 14px; }
+  .task { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #000; font-size: 16px; }
+  .task.done span { text-decoration: line-through; }
+  input[type="text"] { flex: 1; padding: 10px; border: 2px solid #000; font-size: 16px; }
+</style>
+</head>
+<body>
+  <h1>Focus-Plan E-ink</h1>
+  <div id="meta">Mode: Focus · Sessions completed: <strong id="count">0</strong></div>
+  <div class="timer" id="display">25:00</div>
+
+  <div class="row">
+    <button id="m25" class="active" onclick="setMode(25,'Focus','m25')">Focus 25m</button>
+    <button id="m5" onclick="setMode(5,'Short Break','m5')">Break 5m</button>
+    <button id="m15" onclick="setMode(15,'Long Break','m15')">Long 15m</button>
+  </div>
+  <div class="row">
+    <button id="startBtn" onclick="toggle()">Start</button>
+    <button onclick="reset()">Reset</button>
+    <a class="btn" href="kindle.html">Remote</a>
+    <a class="btn" href="gatver-eink.html">GATVer</a>
+  </div>
+
+  <div class="box">
+    <h2 style="margin:0 0 8px;font-size:18px">Study Tasks</h2>
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <input type="text" id="newTask" placeholder="Add a study task...">
+      <button onclick="addTask()">Add</button>
+    </div>
+    <div id="tasks"></div>
+  </div>
+
+<script>
+  var secs = 25 * 60, initSecs = 25 * 60, modeName = 'Focus', running = false, iv = null;
+  var count = parseInt(localStorage.getItem('fp-eink-count') || '0', 10);
+  var tasks = JSON.parse(localStorage.getItem('fp-eink-tasks') || '[{"t":"Review verbal analogies","d":false},{"t":"Complete 1 focus block","d":false}]');
+
+  function renderTime() {
+    var m = Math.floor(secs / 60), s = secs % 60;
+    document.getElementById('display').textContent = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+    document.getElementById('count').textContent = count;
+  }
+  function setMode(mins, name, btnId) {
+    if (iv) { clearInterval(iv); iv = null; }
+    running = false; document.getElementById('startBtn').textContent = 'Start';
+    secs = mins * 60; initSecs = secs; modeName = name;
+    ['m25','m5','m15'].forEach(function(id) { document.getElementById(id).className = (id === btnId ? 'active' : ''); });
+    renderTime();
+  }
+  function toggle() {
+    if (running) {
+      clearInterval(iv); iv = null; running = false;
+      document.getElementById('startBtn').textContent = 'Start';
+    } else {
+      running = true; document.getElementById('startBtn').textContent = 'Pause';
+      iv = setInterval(function() {
+        secs--;
+        if (secs <= 0) {
+          clearInterval(iv); iv = null; running = false; secs = 0;
+          document.getElementById('startBtn').textContent = 'Start';
+          if (modeName === 'Focus') { count++; localStorage.setItem('fp-eink-count', count); }
+        }
+        renderTime();
+      }, 1000);
+    }
+  }
+  function reset() {
+    if (iv) { clearInterval(iv); iv = null; }
+    running = false; secs = initSecs;
+    document.getElementById('startBtn').textContent = 'Start';
+    renderTime();
+  }
+  function saveTasks() { localStorage.setItem('fp-eink-tasks', JSON.stringify(tasks)); }
+  function renderTasks() {
+    var el = document.getElementById('tasks');
+    el.innerHTML = '';
+    tasks.forEach(function(item, i) {
+      var div = document.createElement('div');
+      div.className = 'task' + (item.d ? ' done' : '');
+      var cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = item.d;
+      cb.onchange = function() { tasks[i].d = cb.checked; saveTasks(); renderTasks(); };
+      var sp = document.createElement('span'); sp.textContent = item.t; sp.style.flex = '1';
+      var del = document.createElement('button'); del.textContent = 'X'; del.style.padding = '4px 10px';
+      del.onclick = function() { tasks.splice(i, 1); saveTasks(); renderTasks(); };
+      div.appendChild(cb); div.appendChild(sp); div.appendChild(del);
+      el.appendChild(div);
+    });
+  }
+  function addTask() {
+    var inp = document.getElementById('newTask');
+    var v = inp.value.trim(); if (!v) return;
+    tasks.push({ t: v, d: false }); inp.value = ''; saveTasks(); renderTasks();
+  }
+  renderTime(); renderTasks();
+</script>
+</body>
+</html>
