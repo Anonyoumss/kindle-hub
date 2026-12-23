@@ -34,7 +34,7 @@ const PUBLIC = path.resolve(__dirname, '../public');
 const PORT = Number(process.env.PORT || 8787);
 
 const HOST_FILE = path.join(__dirname, 'kindle-host.txt');
-const KINDLE_HOST = process.env.KINDLE_HOST
+let currentHost = process.env.KINDLE_HOST
   || (fs.existsSync(HOST_FILE) ? fs.readFileSync(HOST_FILE, 'utf8').trim() : '')
   || '192.168.15.244';
 const KINDLE_USER = process.env.KINDLE_USER || 'kindle';
@@ -46,20 +46,19 @@ const HAS_SSHPASS = spawnSync('which', ['sshpass'], { encoding: 'utf8' }).status
 
 const KINDLE_KEY = process.env.KINDLE_KEY || path.join(os.homedir(), '.ssh', 'kindle_hub');
 
-function sshArgs(remoteCmd) {
+function sshArgs(remoteCmd, host = currentHost) {
   const args = ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
     '-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes'];
   if (fs.existsSync(KINDLE_KEY)) args.push('-i', KINDLE_KEY);
   if (KINDLE_PASS && HAS_SSHPASS) {
-    return { bin: 'sshpass', pre: ['-p', KINDLE_PASS, 'ssh', ...args, `${KINDLE_USER}@${KINDLE_HOST}`, remoteCmd] };
+    return { bin: 'sshpass', pre: ['-p', KINDLE_PASS, 'ssh', ...args, `${KINDLE_USER}@${host}`, remoteCmd] };
   }
-  return { bin: 'ssh', pre: [...args, `${KINDLE_USER}@${KINDLE_HOST}`, remoteCmd] };
+  return { bin: 'ssh', pre: [...args, `${KINDLE_USER}@${host}`, remoteCmd] };
 }
 
-function ssh(remoteCmd, { input, timeout = TIMEOUT, host = KINDLE_HOST } = {}) {
+function ssh(remoteCmd, { input, timeout = TIMEOUT, host = currentHost } = {}) {
   return new Promise((resolve) => {
-    const { bin, pre } = sshArgs(remoteCmd);
-    pre[pre.length - 2] = `${KINDLE_USER}@${host}`; // replace user@host slot (last arg is remoteCmd)
+    const { bin, pre } = sshArgs(remoteCmd, host);
     const p = spawn(bin, pre, { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = '';
     const to = setTimeout(() => { p.kill('SIGKILL'); resolve({ code: 124, stdout: out, stderr: 'timeout' }); }, timeout);
@@ -72,7 +71,7 @@ function ssh(remoteCmd, { input, timeout = TIMEOUT, host = KINDLE_HOST } = {}) {
   });
 }
 
-const ALLOWED_EXEC = /^(df|du|ls|cat|head|tail|free|ps|top|uptime|uname|cat \/proc\/meminfo|lsusb|date|whoami|hostname|netstat|ifconfig|iwconfig|eips|logread|dmesg|mount|lsblk|blkid|find \.)/;
+const ALLOWED_EXEC = /^(df|du|ls|cat|head|tail|free|ps|top|uptime|uname|lsusb|date|whoami|hostname|netstat|ifconfig|iwconfig|eips|logread|dmesg|mount|lsblk|blkid|find \.)(\s|$)/;
 function sanitizeKindlePath(p) {
   p = '/' + String(p || '').replace(/\\/g, '/').replace(/^\/+/, '');
   p = path.posix.normalize(p);
@@ -157,10 +156,10 @@ function parseChord(s) {
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
-  const json = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-control-allow-origin': '*' }); res.end(JSON.stringify(obj)); };
-  res.setHeader('access-control-control-allow-origin', '*');
-  res.setHeader('access-control-control-allow-methods', 'GET,POST,OPTIONS');
-  res.setHeader('access-control-control-allow-headers', '*');
+  const json = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(JSON.stringify(obj)); };
+  res.setHeader('access-control-allow-origin', '*');
+  res.setHeader('access-control-allow-methods', 'GET,POST,OPTIONS');
+  res.setHeader('access-control-allow-headers', '*');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
   try {
@@ -184,7 +183,6 @@ const server = http.createServer(async (req, res) => {
       const chord = u.searchParams.get('key') || '';
       const keys = parseChord(chord);
       if (!keys.length || keys.length > 4) return json(400, { error: 'bad key' });
-      const args = keys.length === 1 ? ['key', keys[0]] : ['key', keys.slice(0, -1).join('+') + '+' + keys[keys.length - 1]];
       // ydotool chord syntax: ydotool key ctrl+c works natively
       const r = run('ydotool', ['key', chord.toLowerCase()], { timeout: 10000 });
       return json(r.status === 0 ? 200 : 500, { ok: r.status === 0, stderr: r.stderr });
@@ -202,8 +200,11 @@ const server = http.createServer(async (req, res) => {
     // ---------- kindle endpoints ----------
     if (u.pathname === '/api/discover') {
       const d = await discover();
-      if (d.kindleHosts.length && !process.env.KINDLE_HOST) {
-        try { fs.writeFileSync(path.join(__dirname, 'kindle-host.txt'), d.kindleHosts[0]); } catch {}
+      if (d.kindleHosts.length) {
+        currentHost = d.kindleHosts[0];
+        if (!process.env.KINDLE_HOST) {
+          try { fs.writeFileSync(HOST_FILE, currentHost); } catch {}
+        }
       }
       return json(200, d);
     }
@@ -212,7 +213,7 @@ const server = http.createServer(async (req, res) => {
       const r = await ssh('echo ok; uname -a; uptime', { timeout: 12000 });
       if (r.code === 0 && r.stdout.includes('ok')) {
         const lines = r.stdout.trim().split('\n');
-        return json(200, { ok: true, kindle: lines[1] || 'kindle', uptime: lines[2] || '', host: KINDLE_HOST });
+        return json(200, { ok: true, kindle: lines[1] || 'kindle', uptime: lines[2] || '', host: currentHost });
       }
       return json(503, { ok: false, error: r.stderr || 'kindle unreachable', code: r.code });
     }
@@ -251,12 +252,35 @@ const server = http.createServer(async (req, res) => {
       const kp = sanitizeKindlePath(u.searchParams.get('path') || '');
       if (!kp) return json(400, { error: 'bad path' });
       const name = path.posix.basename(kp);
-      const { bin, pre } = sshArgs(`cat ${JSON.stringify(kp)}`);
-      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` });
-      const p = spawn(bin, pre);
-      p.stdout.pipe(res);
-      p.stderr.on('data', () => {});
-      p.on('error', () => res.end());
+      const { bin, pre } = sshArgs(`cat ${JSON.stringify(kp)}`, currentHost);
+      const p = spawn(bin, pre, { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stderr = '';
+      let started = false;
+      p.stderr.on('data', d => { stderr += d; });
+      p.stdout.on('data', chunk => {
+        if (!started) {
+          started = true;
+          res.writeHead(200, {
+            'content-type': 'application/octet-stream',
+            'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+          });
+        }
+        res.write(chunk);
+      });
+      p.on('error', e => {
+        if (!started && !res.headersSent) return json(502, { error: 'ssh failed: ' + String(e) });
+        res.end();
+      });
+      p.on('close', code => {
+        if (!started && !res.headersSent) {
+          if (code !== 0) return json(502, { error: 'ssh failed: ' + (stderr.trim() || code) });
+          res.writeHead(200, {
+            'content-type': 'application/octet-stream',
+            'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+          });
+        }
+        res.end();
+      });
       return;
     }
 
@@ -284,6 +308,6 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`[kindle-hub bridge] http://localhost:${PORT}`);
-  console.log(`[kindle-hub bridge] kindle → ${KINDLE_USER}@${KINDLE_HOST} (root ${KINDLE_ROOT})`);
+  console.log(`[kindle-hub bridge] kindle → ${KINDLE_USER}@${currentHost} (root ${KINDLE_ROOT})`);
   console.log(`[kindle-hub bridge] sshpass: ${HAS_SSHPASS ? 'yes' : 'MISSING — apt install sshpass for password auth'}`);
 });
