@@ -270,6 +270,47 @@
             </div>
           </div>
         </div>
+        <div class="grid g2" style="margin-top:16px">
+          <div class="card" id="audioCard">
+            <h3>Laptop audio</h3>
+            <div class="meta">Volume and mute control via local bridge</div>
+            <div class="audio-readout" id="audioReadout" aria-live="polite">
+              <span class="audio-ic" id="audioIcon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+              </span>
+              <b class="audio-pct mono" id="audioPct">--%</b>
+              <span class="badge keep" id="audioState">Checking</span>
+            </div>
+            <div class="row" style="margin:12px 0">
+              <input type="range" id="audioSlider" class="audio-slider" min="0" max="100" step="1" value="50" aria-label="Laptop volume">
+            </div>
+            <div class="row">
+              <button type="button" class="btn btn-tonal small" id="audioMuteBtn" aria-pressed="false">Mute</button>
+              <button type="button" class="btn btn-outline small" id="audioDownBtn" aria-label="Decrease laptop volume by 5 percent">-5%</button>
+              <button type="button" class="btn btn-outline small" id="audioUpBtn" aria-label="Increase laptop volume by 5 percent">+5%</button>
+            </div>
+          </div>
+          <div class="card" id="installerCard">
+            <h3>One-click app installer</h3>
+            <div class="meta">Curated safe packages or local upload to your Kindle</div>
+            <div id="installCatalog">
+              <div class="skel skel-card"></div>
+              <div class="skel skel-card"></div>
+            </div>
+            <div class="install-upload">
+              <label for="installDest" class="sr-only">Install destination</label>
+              <select id="installDest" aria-label="Install destination">
+                <option value="/mnt/us/extensions">/mnt/us/extensions</option>
+                <option value="/mnt/us/documents">/mnt/us/documents</option>
+              </select>
+              <label class="btn btn-primary small" style="cursor:pointer">
+                <span>Upload package</span>
+                <input type="file" id="installFile" accept=".zip,.sh,.azw3,.epub" aria-label="Upload .zip, .sh, .azw3, or .epub package" style="display:none">
+              </label>
+            </div>
+            <div class="meta" id="installStatus" aria-live="polite" style="margin-top:8px;margin-bottom:0"></div>
+          </div>
+        </div>
         <div class="card" style="margin-top:16px">
           <h3>Integrations and roadmap</h3>
           <div class="meta">Paths to full wireless freedom</div>

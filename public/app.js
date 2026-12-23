@@ -89,9 +89,12 @@ async function api(path, opt) {
   const r = await fetch(BRIDGE.replace(/\/$/, '') + path, opt);
   const ct = r.headers.get('content-type') || '';
   if (!r.ok) {
-    let m = 'HTTP ' + r.status;
-    try { m = (await r.json()).error || m; } catch {}
-    throw new Error(m);
+    let data = null;
+    try { data = await r.json(); } catch {}
+    const err = new Error(data?.error || ('HTTP ' + r.status));
+    err.status = r.status;
+    err.data = data;
+    throw err;
   }
   return ct.includes('json') ? r.json() : r;
 }
@@ -324,7 +327,105 @@ function renderLive() {
     }
   };
   liveLs('/');
+  refreshAudio();
+  loadInstallCatalog();
+  $('#audioMuteBtn').onclick = () => {
+    const muted = $('#audioMuteBtn').getAttribute('aria-pressed') === 'true';
+    sendAudioAction(muted ? 'unmute' : 'mute');
+  };
+  $('#audioDownBtn').onclick = () => sendAudioAction('down');
+  $('#audioUpBtn').onclick = () => sendAudioAction('up');
+  $('#audioSlider').onchange = e => sendAudioAction('set', e.target.value);
 }
+
+const SVG_VOL_ON = '<svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+const SVG_VOL_MUTE = '<svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+
+function applyAudioState(data) {
+  const pct = typeof data?.volume === 'number' ? Math.max(0, Math.min(100, data.volume)) : 0;
+  const muted = Boolean(data?.muted);
+  $('#audioPct').textContent = pct + '%';
+  $('#audioSlider').value = String(pct);
+  $('#audioIcon').innerHTML = muted ? SVG_VOL_MUTE : SVG_VOL_ON;
+  $('#audioMuteBtn').textContent = muted ? 'Unmute' : 'Mute';
+  $('#audioMuteBtn').setAttribute('aria-pressed', String(muted));
+  const st = $('#audioState');
+  st.textContent = muted ? 'Muted' : 'Active';
+  st.className = 'badge ' + (muted ? 'verify' : 'safe');
+}
+
+async function refreshAudio() {
+  if (!$('#audioCard')) return;
+  try {
+    const r = await api('/api/laptop/audio');
+    applyAudioState(r);
+  } catch {
+    $('#audioPct').textContent = '--%';
+    const st = $('#audioState');
+    st.textContent = 'Offline';
+    st.className = 'badge risk';
+  }
+}
+
+async function sendAudioAction(action, value) {
+  const q = value !== undefined
+    ? `/api/laptop/audio?action=${encodeURIComponent(action)}&value=${encodeURIComponent(value)}`
+    : `/api/laptop/audio?action=${encodeURIComponent(action)}`;
+  try {
+    const r = await api(q, { method: 'POST' });
+    applyAudioState(r);
+  } catch (e) {
+    toast('Audio control failed: ' + e.message);
+  }
+}
+
+async function loadInstallCatalog() {
+  const el = $('#installCatalog');
+  if (!el) return;
+  el.innerHTML = '<div class="skel skel-card"></div><div class="skel skel-card"></div>';
+  try {
+    const r = await api('/api/kindle/install-catalog');
+    const items = Array.isArray(r) ? r : (r.items || r.catalog || []);
+    if (!items.length) {
+      el.innerHTML = '<div class="meta">No catalog packages available.</div>';
+      return;
+    }
+    el.innerHTML = items.map(it =>
+      `<div class="install-item"><div class="install-item-info"><b>${esc(it.name || it.id)}</b><div class="meta">${esc(it.description || it.desc || '')}${it.dest ? ` · <span class="mono">${esc(it.dest)}</span>` : ''}</div></div>${it.url ? `<a class="btn btn-outline small" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Download</a>` : ''}</div>`
+    ).join('');
+  } catch {
+    el.innerHTML = '<div class="note warn" style="margin-bottom:0">Catalog unavailable while bridge is offline. Start <span class="mono">node bridge/server.mjs</span> to load curated apps or upload a local package.</div>';
+  }
+}
+
+$('#installFile')?.addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const dest = $('#installDest')?.value || '/mnt/us/extensions';
+  const status = $('#installStatus');
+  if (!confirm(`Install "${f.name}" (${fmt(f.size)}) to kindle:${dest}?`)) {
+    e.target.value = '';
+    return;
+  }
+  if (status) status.textContent = `Uploading ${f.name} to ${dest}...`;
+  try {
+    const url = BRIDGE.replace(/\/$/, '') + `/api/kindle/install?name=${encodeURIComponent(f.name)}&dest=${encodeURIComponent(dest)}`;
+    const r = await fetch(url, { method: 'POST', body: f });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      toast('Installed ' + f.name);
+      if (status) status.textContent = `Installed ${f.name} to ${dest}`;
+    } else {
+      const msg = j.error || j.stderr || ('HTTP ' + r.status);
+      toast('Install failed: ' + msg);
+      if (status) status.textContent = 'Install failed: ' + msg;
+    }
+  } catch (err) {
+    toast('Install failed: ' + err.message);
+    if (status) status.textContent = 'Install failed: ' + err.message;
+  }
+  e.target.value = '';
+});
 
 let _liveCwd = '/';
 window.liveLs = async function (p) {

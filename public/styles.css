@@ -521,6 +521,38 @@ svg{
   vertical-align:-2px;margin-right:6px;color:var(--sys-on-surface-variant);
 }
 
+/* ---------- laptop audio & app installer ---------- */
+.audio-readout{
+  display:flex;align-items:center;gap:10px;
+  padding:12px 14px;border-radius:var(--shape-sm);
+  background:var(--sys-surface-container);
+  border:1px solid var(--sys-outline-variant);
+}
+.audio-ic{width:22px;height:22px;flex:0 0 22px;color:var(--sys-primary);display:grid;place-items:center}
+.audio-pct{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.audio-slider{
+  width:100%;height:6px;padding:0;border:0;
+  background:var(--sys-surface-container-highest);
+  border-radius:var(--shape-full);accent-color:var(--sys-primary);
+  cursor:pointer;
+}
+.install-item{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 12px;margin-bottom:8px;
+  background:var(--sys-surface-container);
+  border:1px solid var(--sys-outline-variant);
+  border-radius:var(--shape-sm);
+}
+.install-item-info{min-width:0;flex:1}
+.install-item-info b{display:block;font-size:13.5px}
+.install-item-info .meta{margin:2px 0 0;font-size:12px}
+.install-upload{
+  display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+  margin-top:12px;padding-top:12px;
+  border-top:1px solid var(--sys-outline-variant);
+}
+.install-upload select{flex:1;min-width:160px}
+
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{
     animation-duration:.01ms!important;

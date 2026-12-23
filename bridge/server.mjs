@@ -13,8 +13,12 @@
 //   GET  /api/exec?q=df -h                       (whitelisted read-only commands)
 //   GET  /api/read?path=/alpine.log              (text preview, max 256 KB)
 //   GET  /api/discover                           (scan LAN for the Kindle's SSH)
+//   GET  /api/kindle/install-catalog             (curated list of safe Kindle extensions/tools)
+//   POST /api/kindle/install?name=X&dest=extensions|documents  (raw binary upload to Kindle)
 // Laptop endpoints:
 //   GET  /api/laptop/screenshot                  (PNG of this machine's screen)
+//   GET  /api/laptop/audio                       (current volume, muted, backend)
+//   POST /api/laptop/audio?action=up|down|mute|set&value=N
 //   POST /api/laptop/notify?msg=hello            (desktop notification)
 //   POST /api/laptop/type?text=hello             (types into focused window)
 //   POST /api/laptop/key?key=ctrl+c              (key/chord via ydotool)
@@ -154,6 +158,106 @@ function parseChord(s) {
   return String(s).toLowerCase().split('+').map(k => KEYMAP[k] || (k.length === 1 ? k : k));
 }
 
+// ---------- laptop audio (wpctl with pactl fallback) ----------
+function detectAudioBackend() {
+  const w = run('wpctl', ['get-volume', '@DEFAULT_AUDIO_SINK@'], { timeout: 3000 });
+  if (w.status === 0 && /Volume:/i.test(w.stdout)) return { backend: 'wpctl', stdout: w.stdout };
+  const p = run('pactl', ['get-sink-volume', '@DEFAULT_SINK@'], { timeout: 3000 });
+  if (p.status === 0 && /\d+%/.test(p.stdout)) return { backend: 'pactl', stdout: p.stdout };
+  return null;
+}
+function getAudioState() {
+  const det = detectAudioBackend();
+  if (!det) return { ok: false, error: 'no audio backend available (wpctl/pactl)' };
+  if (det.backend === 'wpctl') {
+    const m = det.stdout.match(/Volume:\s*([0-9.]+)/i);
+    const volume = m ? Math.max(0, Math.min(100, Math.round(parseFloat(m[1]) * 100))) : 0;
+    const muted = /\[MUTED\]/i.test(det.stdout);
+    return { ok: true, volume, muted, backend: 'wpctl' };
+  }
+  const vm = det.stdout.match(/(\d+)%/);
+  const volume = vm ? Math.max(0, Math.min(100, Number(vm[1]))) : 0;
+  const mu = run('pactl', ['get-sink-mute', '@DEFAULT_SINK@'], { timeout: 3000 });
+  const muted = mu.status === 0 && /\byes\b/i.test(mu.stdout);
+  return { ok: true, volume, muted, backend: 'pactl' };
+}
+function applyAudioAction(action, value) {
+  const det = detectAudioBackend();
+  if (!det) return { ok: false, error: 'no audio backend available (wpctl/pactl)', status: 503 };
+  let bin, args;
+  if (det.backend === 'wpctl') {
+    bin = 'wpctl';
+    if (action === 'up') args = ['set-volume', '@DEFAULT_AUDIO_SINK@', '5%+'];
+    else if (action === 'down') args = ['set-volume', '@DEFAULT_AUDIO_SINK@', '5%-'];
+    else if (action === 'mute') args = ['set-mute', '@DEFAULT_AUDIO_SINK@', 'toggle'];
+    else if (action === 'set') args = ['set-volume', '@DEFAULT_AUDIO_SINK@', `${value}%`];
+  } else {
+    bin = 'pactl';
+    if (action === 'up') args = ['set-sink-volume', '@DEFAULT_SINK@', '+5%'];
+    else if (action === 'down') args = ['set-sink-volume', '@DEFAULT_SINK@', '-5%'];
+    else if (action === 'mute') args = ['set-sink-mute', '@DEFAULT_SINK@', 'toggle'];
+    else if (action === 'set') args = ['set-sink-volume', '@DEFAULT_SINK@', `${value}%`];
+  }
+  const r = run(bin, args, { timeout: 5000 });
+  if (r.status !== 0) return { ok: false, error: (r.stderr || `${bin} failed`).trim(), status: 500 };
+  return getAudioState();
+}
+
+// ---------- safe Kindle install catalog ----------
+const MAX_INSTALL_SIZE = 200 * 1024 * 1024;
+const ALLOWED_INSTALL_DESTS = new Set(['extensions', 'documents']);
+const SAFE_FILENAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+const INSTALL_CATALOG = [
+  {
+    id: 'kual',
+    name: 'KUAL',
+    version: 'latest',
+    description: 'Kindle Unified Application Launcher for running extensions and scriptlets.',
+    destDir: '/mnt/us/documents',
+    url: 'https://www.mobileread.com/forums/showthread.php?t=203326',
+    notes: 'Place the KUAL .azw2 or coplate package in /mnt/us/documents.'
+  },
+  {
+    id: 'koreader',
+    name: 'KOReader',
+    version: 'latest',
+    description: 'Feature-rich e-book reader supporting EPUB, PDF, DJVU, CBZ, and more.',
+    destDir: '/mnt/us/extensions',
+    url: 'https://github.com/koreader/koreader/releases',
+    notes: 'Download the Kindle release zip, extract koreader & extensions to /mnt/us.'
+  },
+  {
+    id: 'usbnetlite',
+    name: 'USBNetwork Lite',
+    version: 'latest',
+    description: 'Lightweight SSH server over USB/Wi-Fi used by Kindle Hub.',
+    destDir: '/mnt/us/extensions',
+    url: 'https://www.mobileread.com/forums/showthread.php?t=356758',
+    notes: 'Required for Kindle Hub file browsing and remote commands.'
+  },
+  {
+    id: 'mrpi',
+    name: 'MRPI (Package Installer)',
+    version: 'latest',
+    description: 'MobileRead Package Installer for safely installing .bin packages via KUAL.',
+    destDir: '/mnt/us/extensions',
+    url: 'https://www.mobileread.com/forums/showthread.php?t=251143',
+    notes: 'Extract the MRInstaller folder into /mnt/us/extensions.'
+  },
+  {
+    id: 'helper',
+    name: 'KUAL Helper',
+    version: 'latest',
+    description: 'Useful KUAL helper menu with quick system toggles.',
+    destDir: '/mnt/us/extensions',
+    url: 'https://www.mobileread.com/forums/showthread.php?t=203326',
+    notes: 'Optional companion extension for KUAL.'
+  }
+];
+function isKindleOffline(r) {
+  return r.code === 255 || r.code === 124 || /timeout|refused|unreachable|no route|connection closed|broken pipe/i.test(r.stderr || '');
+}
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   const json = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(JSON.stringify(obj)); };
@@ -165,6 +269,31 @@ const server = http.createServer(async (req, res) => {
   try {
     // ---------- laptop endpoints ----------
     if (u.pathname === '/api/laptop/screenshot') return laptopScreenshot(res);
+
+    if (u.pathname === '/api/laptop/audio') {
+      if (req.method === 'GET') {
+        const st = getAudioState();
+        return json(st.ok ? 200 : 503, st);
+      }
+      if (req.method === 'POST') {
+        const action = (u.searchParams.get('action') || '').toLowerCase();
+        if (!['up', 'down', 'mute', 'set'].includes(action)) {
+          return json(400, { ok: false, error: 'action must be up, down, mute, or set' });
+        }
+        let value;
+        if (action === 'set') {
+          const raw = u.searchParams.get('value');
+          const n = Number(raw);
+          if (raw === null || raw === '' || !Number.isFinite(n)) {
+            return json(400, { ok: false, error: 'set requires numeric value (0-100)' });
+          }
+          value = Math.max(0, Math.min(100, Math.round(n)));
+        }
+        const st = applyAudioAction(action, value);
+        return json(st.ok ? 200 : (st.status || 503), st.ok ? st : { ok: false, error: st.error });
+      }
+      return json(405, { ok: false, error: 'method not allowed' });
+    }
 
     if (u.pathname === '/api/laptop/notify') {
       const msg = (u.searchParams.get('msg') || 'Kindle Hub').slice(0, 200);
@@ -293,6 +422,42 @@ const server = http.createServer(async (req, res) => {
       if (body.length > 500 * 1024 * 1024) return json(413, { error: 'too large' });
       const r = await ssh(`cat > ${JSON.stringify(kp)}`, { input: body, timeout: 120000 });
       return json(r.code === 0 ? 200 : 502, { code: r.code, stderr: r.stderr.slice(0, 4096) });
+    }
+
+    if (u.pathname === '/api/kindle/install-catalog' && req.method === 'GET') {
+      return json(200, { ok: true, items: INSTALL_CATALOG });
+    }
+
+    if (u.pathname === '/api/kindle/install' && req.method === 'POST') {
+      const rawName = u.searchParams.get('name') || '';
+      const dest = u.searchParams.get('dest') || '';
+      if (!ALLOWED_INSTALL_DESTS.has(dest)) {
+        return json(400, { ok: false, error: 'dest must be strictly "extensions" or "documents"' });
+      }
+      if (!rawName || rawName.includes('..') || rawName.includes('/') || rawName.includes('\\') || !SAFE_FILENAME_RE.test(rawName)) {
+        return json(400, { ok: false, error: 'invalid filename (use alphanumeric, ., _, - only; no paths or ..)' });
+      }
+      const chunks = [];
+      let total = 0;
+      for await (const c of req) {
+        total += c.length;
+        if (total > MAX_INSTALL_SIZE) {
+          return json(413, { ok: false, error: `file too large (max ${MAX_INSTALL_SIZE / (1024 * 1024)} MB)` });
+        }
+        chunks.push(c);
+      }
+      if (total === 0) return json(400, { ok: false, error: 'empty upload body' });
+      const body = Buffer.concat(chunks);
+      const destDir = `${KINDLE_ROOT}/${dest}`;
+      const targetPath = `${destDir}/${rawName}`;
+      const r = await ssh(`mkdir -p ${JSON.stringify(destDir)} && cat > ${JSON.stringify(targetPath)}`, { input: body, timeout: 120000 });
+      if (r.code !== 0) {
+        if (isKindleOffline(r)) {
+          return json(503, { ok: false, error: 'Kindle is offline or unreachable over SSH. Connect it to Wi-Fi/USB and run Discover.', code: r.code });
+        }
+        return json(502, { ok: false, error: r.stderr.trim().slice(0, 4096) || `ssh failed (${r.code})`, code: r.code });
+      }
+      return json(200, { ok: true, dest: destDir, name: rawName, path: targetPath, bytes: body.length });
     }
 
     // static
